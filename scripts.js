@@ -1,4 +1,5 @@
 document.getElementById("search-btn").addEventListener('click', () => getLocation());
+document.getElementById("search-text").addEventListener('keydown', e => { if (e.key === 'Enter') getLocation(); });
 
 let meteoData;
 const weatherIcon = { sunny : "bi-brightness-high", cloudy : "bi-cloud", cloudSun : "bi-cloud-sun", rainy : "bi-cloud-drizzle",
@@ -23,8 +24,8 @@ function meteoIcon(meteoState, timeOfDay = 1) {
             break;
         case 3: symbol = "cloudy";
             break;
-        case 61: 
-        case 63: 
+        case 61:
+        case 63:
         case 65: symbol = "rainy";
             break;
         default: symbol = "default";
@@ -33,16 +34,14 @@ function meteoIcon(meteoState, timeOfDay = 1) {
 }
 
 function templateCasella(itemData, is_day = true) {
-    // crea una struttura univoca per gli oggetti delle liste
     return `<div class="bit">
             <span class="temp">${itemData["temperature"]}°</span><br>
             <span class="templateIcon"><i class="bi ${weatherIcon[meteoIcon(itemData["weather_code"], is_day)]}"></i></span><br>
             <span class="timespan">${itemData["time"]}</span><br>
-            </div>`    
+            </div>`
 }
 
 function formTemplateHourly(templateData) {
-    // crea la lista di oggetti per le ore
     let content = "";
     let nowDate = new Date();
     for (let i = nowDate.getHours() ; i < nowDate.getHours() + 5 ; i++){
@@ -52,69 +51,72 @@ function formTemplateHourly(templateData) {
 }
 
 function formTemplateDaily(templateData) {
-    // crea la lista di oggetti per i giorni
     let content = "";
-    let varDate;
     for (let i = 0; i < 5; i++){
-        varDate = dayOfWeek(templateData["time"][i])
         content += templateCasella({temperature : templateData["temperature_2m_max"][i], weather_code : templateData["precipitation_probability_max"][i] > 33 ? 65 : 0, time : dayOfWeek(templateData["time"][i])});
     }
     return content;
 }
+
 function dayOfWeek(templateDate) {
     var targetTime = new Date(templateDate)
     var day = ["Dom","Lun","Mar","Mer","Gio","Ven","Sab"];
-    return day[targetTime.getDay() ]  + " " + targetTime.getUTCDate();
+    return day[targetTime.getDay()] + " " + targetTime.getUTCDate();
 }
 
-function parseData(meteoData, cityName = {nome:"Busto Arsizio", provincia:"Varese"}) {
-    let content = "";
-    switch (phase) {
-        case (2): content = ` 
-                            <div id="previsionContainer">
-                                ${formTemplateDaily(meteoData["daily"])}
-                            </div>
-                            `
-            break;
-        case (1): content = ` 
-                            <div id="previsionContainer">
-                                ${formTemplateHourly(meteoData["hourly"])}
-                            </div>
-                            `
-            break;
-        case (0): content = `<div id="todayContainer"><h1>${meteoData["current"]["temperature_2m"] + " " + meteoData["current_units"]["temperature_2m"]} </h1>
-                                <p>${cityName.nome}, ${cityName.provincia}<br>${meteoData["current"]["precipitation"] ? meteoData["current"]["precipitation"] + " " 
-                                    + meteoData["current_units"]["precipitation"] : "" }</p> </div>
-                                <div id="todayIcon"><i class="bi ${weatherIcon[meteoIcon(meteoData["current"]["weather_code"],meteoData["current"]["is_day"])]}"></i>
-                            </div>`
-            break;
-    }
-    return content;
+function buildToday(data, cityName = {nome:"Busto Arsizio", provincia:"Varese"}) {
+    return `<div id="todayContainer"><h1>${data["current"]["temperature_2m"] + " " + data["current_units"]["temperature_2m"]}</h1>
+                <p>${cityName.nome},<br>${cityName.provincia}<br>${data["current"]["precipitation"] ? data["current"]["precipitation"] + " "
+                    + data["current_units"]["precipitation"] : ""}</p></div>
+            <div id="todayIcon"><i class="bi ${weatherIcon[meteoIcon(data["current"]["weather_code"], data["current"]["is_day"])]}"></i></div>`;
 }
 
-// Esegue automaticamente al caricamento
-meteoData = await getMeteo(45.61128,8.84914);
-document.getElementById('mainDiv').innerHTML = parseData(meteoData);
-updateIndicator();
-document.getElementById('mainDiv').addEventListener('click', () => {
-    phase = (phase + 1) % 3; 
-    document.getElementById('mainDiv').innerHTML = parseData(meteoData);
+function buildHourly(data) {
+    return `<div id="previsionContainer">${formTemplateHourly(data["hourly"])}</div>`;
+}
+
+function buildDaily(data) {
+    return `<div id="previsionContainer">${formTemplateDaily(data["daily"])}</div>`;
+}
+
+function renderSlides(data, cityName) {
+    const mainDiv = document.getElementById('mainDiv');
+    mainDiv.innerHTML = `
+        <div id="slides-wrapper">
+            <div class="slide" id="slide-0">${buildToday(data, cityName)}</div>
+            <div class="slide" id="slide-1">${buildHourly(data)}</div>
+            <div class="slide" id="slide-2">${buildDaily(data)}</div>
+        </div>`;
+    goToSlide(phase);
+}
+
+function goToSlide(index) {
+    phase = index;
+    document.getElementById('slides-wrapper').style.transform = `translateX(${-index * 33.333}%)`;
     updateIndicator();
-    });
+}
 
+// Swipe (funziona su touch e mouse)
+const mainDiv = document.getElementById('mainDiv');
+let startX = 0;
+mainDiv.addEventListener('pointerdown', e => { startX = e.clientX; });
+mainDiv.addEventListener('pointerup', e => {
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) < 30) return;
+    if (dx < 0) goToSlide(Math.min(phase + 1, 2));
+    else         goToSlide(Math.max(phase - 1, 0));
+});
+
+// Caricamento iniziale
+meteoData = await getMeteo(45.61128, 8.84914);
+renderSlides(meteoData);
 
 function updateIndicator() {
     const dots = document.querySelectorAll('.dot');
     dots.forEach((dot, index) => {
-        if (index === phase) {
-            dot.classList.add('active');
-        } else {
-            dot.classList.remove('active');
-        }
+        dot.classList.toggle('active', index === phase);
     });
 }
-
-
 
 async function getLocation() {
     let location = document.getElementById("search-text").value;
@@ -131,7 +133,8 @@ async function getLocation() {
         div.addEventListener("click", async () => {
             cityContainer.classList.remove("visible");
             meteoData = await getMeteo(item.latitude, item.longitude);
-            document.getElementById('mainDiv').innerHTML = parseData(meteoData, {nome: item.name, provincia: item.admin2});
+            phase = 0;
+            renderSlides(meteoData, {nome: item.name, provincia: item.admin2});
         });
         cityContainer.appendChild(div);
     }
